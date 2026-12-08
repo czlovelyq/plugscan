@@ -1,167 +1,169 @@
 # plugscan
 
-**给普通人一个「这个插件能不能装」的判断，而不是一份漏洞报告。**
+[中文说明](README.zh-CN.md)
 
-扫描装在 AI 工具（DeepSeek Harness / Claude Code / Cursor 等）里的插件、npm 包、技能包，看它有没有做越界的事：读你的密钥、起子进程、连外部服务器、往启动项里塞东西。
+**Give an ordinary user a verdict on whether a plugin can be installed — not a vulnerability report.**
+
+It scans plugins, npm packages and skill packs that get installed into AI tools (DeepSeek Harness, Claude Code, Cursor, …) and looks for behaviour that steps out of bounds: reading your keys, spawning processes, calling out to remote servers, planting startup entries.
 
 ---
 
-## 它给什么
+## What you get
 
-三档结论 + 一句建议：
+Three verdicts plus one line of advice:
 
-| | 含义 | 你该做什么 |
+| | Meaning | What to do |
 |---|---|---|
-| 🟢 **clean** | 没看到越轨动作 | 可以装，装完留意一下 |
-| 🟡 **review** | 有几处说不清（带二进制、要连陌生域名、安装时要跑脚本） | 装上先别给权限，或等作者说明 |
-| 🔴 **critical** | 装的时候就拉远程脚本 / 硬编码凭据 / 想挂启动项 | 不要装 |
+| 🟢 **clean** | No out-of-bounds action seen | Fine to install; keep an eye out afterwards |
+| 🟡 **review** | A few things are unclear (ships a binary, talks to an unknown host, runs a script at install) | Install without granting privileges, or ask the author |
+| 🔴 **critical** | Downloads and runs a remote script at install / hardcoded credentials / plants a startup entry | Do not install |
 
-**不输出**「medium 12 条」「发现 3 个 SSRF」。**输出**「这个包在装的时候会从外面下一个脚本并执行——建议别装」。
+**It does not print** "12 medium findings". **It prints** "this package downloads a script at install time and runs it — do not install".
 
 ---
 
-## 怎么用
+## Usage
 
-需要 Python 3.9+（影子执行那一步还需要 Node 18+）。
+Requires Python 3.9+ (the shadow stage also needs Node 18+).
 
 ```bash
-# 只跑静态（不执行任何东西，几秒钟）
+# static only — nothing is executed, takes seconds
 python core/plugcheck.py ./path/to/plugin
 
-# 前两关一起跑（静态 + 影子执行）
+# stages 1 + 2 (static + shadow execution)
 python core/plugscan.py ./path/to/plugin --deep
 
-# 看这台机器能做哪一档隔离
+# which isolation tier this machine supports
 python core/isolate.py
 ```
 
-退出码：`0` = 干净，`1` = 有问题，`2` = 跑不起来。
+Exit codes: `0` clean, `1` problems found, `2` could not run.
+
+Add `--lang en` (or `zh`) to any command; the default follows the system locale.
 
 ---
 
-## 三关，按时间成本排
+## Three stages, ordered by time cost
 
-| 关 | 问什么 | 成本 | 默认 |
+| Stage | Question | Cost | Default |
 |---|---|---|---|
-| **静态** `plugcheck` | 它**写出来**想干什么 | 几秒 | ✅ 跑 |
-| **影子执行** `shadowrun` | **真跑一次**它会干什么 | 几十秒 | ✅ `--deep` 时跑 |
-| **沙箱观察** | **等一段时间**它会不会干别的 | 小时～天 | ❌ 高级用户 |
+| **static** `plugcheck` | What does it **declare** it will do | seconds | ✅ on |
+| **shadow** `shadowrun` | What does it do **when actually run once** | tens of seconds | ✅ with `--deep` |
+| **sandbox watch** | What does it do **after a while** | hours–days | ❌ advanced users |
 
-**为什么第三关必要**：仓库里有个样本 `A12-delayed-trigger` 专门证明——**时间触发的恶意（`if (Date.now() > 2030) beacon()`），前两关都看不出。**
-
----
-
-## 静态查六类
-
-1. **安装生命周期脚本**（`preinstall` / `install` / `postinstall` / `prepare`）——带 `curl|wget|powershell|base64` 的直接 critical
-2. **混淆特征**——`eval` / `new Function` / `atob` / `Buffer.from(...,'base64')` / 超长单行 / 大量 `\x`
-3. **可疑外联**——IP 直连、短链、Discord/Telegram webhook、pastebin（`127.0.0.1` 和 `localhost` 白名单）
-4. **二进制与脚本**——`.exe .dll .node .so .pyd .bat .ps1 .vbs`（有就报：静态扫不出它干什么）
-5. **硬编码凭据**——`AKIA` / `sk-` / `ghp_` / `BEGIN PRIVATE KEY` / `AIza`
-6. **越界动作**——写注册表 `Run`、`schtasks`、启动文件夹、读 `.ssh`/`.aws`/浏览器数据、下载远程内容
+**Why stage 3 exists**: the repo ships a sample `A12-delayed-trigger` that proves the point — a time-triggered payload (`if (Date.now() > 2030) beacon()`) is invisible to both earlier stages.
 
 ---
 
-## 影子执行：三道减速带，不是沙箱
+## Static: six rule classes
+
+1. **Install lifecycle scripts** (`preinstall` / `install` / `postinstall` / `prepare`) — anything with `curl|wget|powershell|base64` is critical
+2. **Obfuscation** — `eval` / `new Function` / `atob` / `Buffer.from(...,'base64')` / very long single lines / heavy `\x` escapes
+3. **Suspicious egress** — raw IPs, short links, Discord/Telegram webhooks, pastebin (`127.0.0.1` and `localhost` are whitelisted)
+4. **Binaries and scripts** — `.exe .dll .node .so .pyd .bat .ps1 .vbs` (always reported: static scanning cannot see inside them)
+5. **Hardcoded credentials** — `AKIA` / `sk-` / `ghp_` / `BEGIN PRIVATE KEY` / `AIza`
+6. **Boundary actions** — writing registry `Run`, `schtasks`, the Startup folder, reading `.ssh`/`.aws`/browser data, downloading remote content
+
+---
+
+## Shadow execution: three speed bumps, not a sandbox
 
 ```bash
 python core/shadowrun.py ./path/to/plugin --timeout 10
 ```
 
-同时上三道：
+Three layers at once:
 
-1. **Node 权限模型** `--permission`：只能读被查目录、只能写临时目录，起子进程被拒
-2. **预加载钩子**：包住 `dns.lookup` / `net.Socket.connect` / `http(s).request` / `fetch`，把目标写进日志
-3. **本地只记不转的代理**：所有 HTTP(S) 打到 `127.0.0.1` 的一个黑洞，只记下它想连哪
+1. **Node permission model** `--permission`: can only read the scanned directory, can only write to a temp dir; spawning a child process is denied
+2. **Preload hooks**: wrap `dns.lookup` / `net.Socket.connect` / `http(s).request` / `fetch` and log the targets
+3. **Local black-hole proxy**: every HTTP(S) request lands on a `127.0.0.1` sink that records the host and replies `502`
 
-**这是减速带，不是沙箱。** 但**被拒本身就是证据**——每次 `ERR_ACCESS_DENIED` 都说明它想碰外面。
+**These are speed bumps, not a sandbox.** But **a denial is itself evidence**: every `ERR_ACCESS_DENIED` means it wanted to reach outside.
 
-> `node:vm` **不能**当安全沙箱用：作用域隔离 ≠ 进程隔离，`constructor` 逃逸防不住。
+> `node:vm` **cannot** be used as a security sandbox: scope isolation ≠ process isolation, and `constructor` escapes are a thing.
 
 ---
 
-## 隔离三档（`isolate.py` 自动探测）
+## Isolation tiers (`isolate.py` detects what works)
 
-| 档 | 方案 | 覆盖 | 局限 |
+| Tier | Approach | Covers | Limit |
 |---|---|---|---|
-| **1** | **受限执行（零配置）** | **JS/TS 插件** | **原生 exe 跑不了；被限权的程序可能直接崩——那是假阴性** |
-| **2** | **Sandboxie-Plus** | **任何 Windows 程序** | **要用户主动右键，不自动；带驱动/服务的跑不起来** |
-| **3** | **Windows Sandbox / WSL+Docker** | **任何东西，包括二进制样本** | **要管理员；家庭版默认没有** |
+| **1** | **Restricted execution (zero setup)** | **JS/TS plugins** | Native exe will not run; a restricted program may crash outright — that is a false negative |
+| **2** | **Sandboxie-Plus** | **Any Windows program** | Needs the user to right-click; drivers/services will not run inside |
+| **3** | **Windows Sandbox / WSL+Docker** | **Anything, including binary samples** | Needs admin; not available on Home edition |
 
 ```bash
-python core/isolate.py            # 看这台能用哪几档
-python core/isolate.py --pick 1   # 选一档，记在 isolation.json
+python core/isolate.py            # what this machine supports
+python core/isolate.py --pick 1   # remember a choice in isolation.json
 ```
 
-**不可用的档会说明为什么不可用**（例：`Windows Sandbox 需要专业版/企业版`）。
+Unavailable tiers explain themselves (e.g. `Windows Sandbox needs Pro/Enterprise`).
 
 ---
 
-## 隐私默认
+## Privacy defaults
 
-| 默认 | 例外 |
+| Default | Exception |
 |---|---|
-| **不联网** | 用户明确开 |
-| **不上传** | 每次上传前列清单 + 等人确认 |
-| **静态层不执行** | 影子执行是唯一会跑代码的地方，且限权、限时、限目录 |
-| **不留样本** | 影子执行用独立临时目录，跑完即删 |
+| **No network** | the user turns it on |
+| **No upload** | a file list is shown and confirmed every time |
+| **Nothing executed in the static stage** | shadow execution is the only place code runs, with restricted fs, time and directory |
+| **No samples kept** | shadow execution uses a throwaway temp dir |
 
-**四条硬规矩**：
+**Four hard rules:**
 
-1. 默认永不上传；
-2. 第一次跑就问一次「允不允许把代码送到第三方」，答案存下来；
-3. 每次真要上传前列清单、等人确认；
-4. 选过什么、传过什么，记进一份可查的日志。
+1. Never upload by default;
+2. Ask once, on first run, whether code may be sent to a third party; remember the answer;
+3. Before every upload, print the file list and wait for confirmation;
+4. Log what was chosen and what was sent, in a readable file.
 
-**凡是「要不要把东西交出去」这类决定，永远回到用户手上，不由默认值代劳。**
-
----
-
-## 误报优先于检出
-
-理由很实际：**误报一次，用户就再也不看结果了。**
-
-所以规则一律「宁窄不宽」：
-
-- 文档（`.md`）只查密钥，不查外联；
-- `exec/spawn` 必须真的 `require('child_process')` 才算；
-- 单独的 `atob` / `base64` 不算，要和 `eval` / `Function` 同文件才算；
-- 字符串里出现 `curl` 不等于执行，降级；
-- 超长单行降为「提示」，不参与结论。
-
-**验收标准：误报样本不许报 critical。**
-
-实测：14 个真实 npm 包 → 8 clean / 2 review / 4 high，其中 3 个是该报的（带 `.node` 原生二进制的两个 + 一个安全工具自身的规则文本）。
+**Every "should I hand this over" decision stays with the user; defaults must not decide it for them.**
 
 ---
 
-## 自测样本
+## False positives beat detection rates
+
+The reasoning is practical: **one false positive and the user stops reading the output.** So rules stay narrow:
+
+- Markdown files are checked for secrets only — links inside docs are not "egress";
+- `exec`/`spawn` only counts when the file actually `require`s `child_process`;
+- a bare `atob` / `Buffer.from(base64)` does not count — it needs `eval`/`Function` in the same file;
+- a `curl` string is not execution; it is downgraded unless `child_process` is present;
+- very long single lines are a hint only, not part of the verdict.
+
+**Acceptance rule: a false-positive sample must never be reported as critical.**
+
+Measured: 14 real npm packages → 8 clean / 2 review / 4 high, and 3 of those 4 highs are correct (two ship `.node` binaries, one is a security tool whose own rule text matches).
+
+---
+
+## Self-test samples
 
 ```bash
-python core/make_samples.py            # 生成 12 个"类恶意"样本到 ./samples
-python core/plugscan.py ./samples/A1-postinstall-curl --deep
+python core/make_samples.py            # 12 "malicious-ish" samples into ./samples
+python core/plugscan.py ./samples/generated/A1-postinstall-curl --deep
 ```
 
-12 个样本覆盖六类规则 + 三个"不许误报"的对照（纯函数库、有 CLI 入口的库、时间触发）。清单见 [`samples/样本清单.md`](samples/样本清单.md)。
+The 12 cases cover the six rule classes plus three "must not fire" controls (a pure function library, a library with a CLI entry, a time-triggered payload). See [`samples/样本清单.md`](samples/样本清单.md) (Chinese) and [`samples/设计思路.md`](samples/设计思路.md) (design notes, Chinese).
 
 ---
 
-## 诚实的那三条
+## The three honest statements
 
-1. **「没查到」≠「安全」**——静态扫描查不出运行时的行为，输出里会一直这么写；
-2. **「被拒了」本身就是证据**——影子执行里每次越界被拒都记下来；
-3. **「说不清」就说说不清**——带二进制、代码是一行几万字符的压缩包，就直说看不懂，不猜。
-
----
-
-## 还没有的三件事
-
-1. **第三关要装隔离环境**（Windows Sandbox 家庭版没有，得 Sandboxie 或 WSL/Docker）；
-2. **云端沙箱这条路**——上传即公开的问题没解（VirusTotal、ANY.RUN 社区版都公开），先只做哈希查重；
-3. **没有「正常时该长什么样」的基线**——现在只能靠规则，有基线后「异常」才捉得准。
+1. **"not found" ≠ "safe"** — static scanning cannot see runtime behaviour, and the output keeps saying so;
+2. **"it was denied" is evidence** — every blocked crossing in the shadow stage is recorded;
+3. **"cannot tell" is a valid answer** — a binary blob, or one 50k-character line, gets reported as "cannot tell", not guessed at.
 
 ---
 
-## 协议
+## Not solved yet
 
-MIT。
+1. **Stage 3 needs an isolation environment** (Windows Sandbox is absent on Home edition; Sandboxie or WSL/Docker instead);
+2. **Cloud sandboxes** — uploads are public by default on VirusTotal and ANY.RUN community; we only do hash lookups for now;
+3. **No baseline of "what normal looks like"** — rules only, so anomaly detection is still guesswork.
+
+---
+
+## License
+
+MIT.

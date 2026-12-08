@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+﻿#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """plugcheck —— 插件/包的静态体检（不开沙箱，只看"写得出来的意图"）。
 
@@ -169,6 +169,8 @@ def findings_path(root, max_bytes):
 
 
 ORDER = {'critical': 0, 'high': 1, 'medium': 2, 'low': 3}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from i18n import T  # noqa: E402
 
 
 def main():
@@ -177,7 +179,9 @@ def main():
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--max-file-mb', type=float, default=2.0)
     ap.add_argument('--quiet', action='store_true')
+    ap.add_argument('--lang', choices=['zh', 'en'])
     args = ap.parse_args()
+    t = T(args.lang)
     root = os.path.abspath(args.path)
     if not os.path.exists(root):
         print(json.dumps({'ok': False, 'error': '路径不存在: ' + root}, ensure_ascii=False))
@@ -204,19 +208,20 @@ def main():
         print(json.dumps({'ok': True, 'path': root, 'verdict': verdict,
                           'counts': counts, 'findings': uniq}, ensure_ascii=False, indent=2))
     elif not args.quiet:
-        print('== plugcheck: %s ==' % root)
-        print('结论: %s    %s' % (verdict, '  '.join('%s=%d' % (k, v) for k, v in sorted(counts.items())) or '没发现问题'))
+        print(t('header_static', root))
+        print('%s: %s    %s' % (t('verdict'), verdict, '  '.join('%s=%d' % (k, v) for k, v in sorted(counts.items())) or ''))
         for it in uniq:
             print('\n[%s] %s' % (it['severity'], it['file']))
-            print('  问题: %s' % it['why'])
-            print('  处理: %s' % it['fix'])
+            print('  %s: %s' % (t('why'), it['why'] if t.lang == 'zh' else t.label(it['why'])))
+            print('  %s: %s' % (t('fix'), it['fix'] if t.lang == 'zh' else 'see README'))
         if not uniq:
-            print('（没命中任何规则。注意：静态扫描查不出运行时的行为。）')
+            print(t('footer_static'))
     return 0 if verdict in ('clean', 'review') else 1
 
 
 if __name__ == '__main__':
     sys.exit(main())
+
 
 
 

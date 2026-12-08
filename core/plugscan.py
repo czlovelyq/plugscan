@@ -20,6 +20,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
+sys.path.insert(0, HERE)
+from i18n import T  # noqa: E402
 
 
 def run(script, args):
@@ -37,7 +39,9 @@ def main():
     ap.add_argument('--deep', action='store_true')
     ap.add_argument('--timeout', type=float, default=10)
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--lang', choices=['zh', 'en'])
     a = ap.parse_args()
+    t = T(a.lang)
     root = os.path.abspath(a.path)
     if not os.path.isdir(root):
         print(json.dumps({'ok': False, 'error': '目录不存在: ' + root}, ensure_ascii=False))
@@ -66,32 +70,32 @@ def main():
         print(json.dumps({'ok': True, 'path': root, 'verdict': verdict,
                           'stage1_static': r1, 'stage2_shadow': r2}, ensure_ascii=False, indent=2))
     else:
-        print('== plugscan: %s ==' % root)
-        print('静态: %s   %s' % ((r1 or {}).get('verdict'), (r1 or {}).get('counts') or ''))
+        print(t('header_scan', root))
+        print('%s: %s   %s' % (t('s1'), (r1 or {}).get('verdict'), (r1 or {}).get('counts') or ''))
         if r2 is not None:
             if r2.get('ok'):
-                print('影子: %s   退出码=%s 耗时=%ss' % (r2['verdict'], r2['exit_code'], r2['seconds']))
+                print('%s: %s' % (t('s2'), t('shadow_ok', r2['verdict'], r2['exit_code'], r2['seconds'])))
             else:
-                print('影子: 没跑成（%s）' % r2.get('error'))
+                print('%s: %s' % (t('s2'), t('failed', r2.get('error'))))
         else:
-            print('影子: 没跑（要 --deep）')
-        print('\n总判: %s' % verdict)
+            print('%s: %s' % (t('s2'), t('not_run')))
+        print('\n%s: %s' % (t('total'), verdict))
 
         items = ((r1 or {}).get('findings') or [])[:8]
         if items:
-            print('\n静态发现（前几条）:')
+            print('\n' + t('findings'))
             for it in items:
-                print('  [%s] %s — %s' % (it['severity'], it['file'], it['why']))
+                print('  [%s] %s - %s' % (it['severity'], it['file'], t.label(it['why'])))
         if r2 and r2.get('ok'):
             if r2.get('denied'):
-                print('\n影子: 被权限拒掉的访问 %d 次' % len(r2['denied']))
+                print('\n' + t('denied', len(r2['denied'])))
             if r2.get('net_observed'):
-                print('影子: 它想连 %s' % ' / '.join(r2['net_observed'][:5]))
-        print('\n说明：第一关只看得到写出来的意图；第二关只跑一次入口、只跑 %ss。'
-              '真要查延迟触发的行为，还得进隔离环境观察一段时间。' % a.timeout)
+                print(t('net', ' / '.join(r2['net_observed'][:5])))
+        print('\n' + t('footer_scan', a.timeout))
 
     return 0 if verdict in ('clean',) else 1
 
 
 if __name__ == '__main__':
     sys.exit(main())
+
