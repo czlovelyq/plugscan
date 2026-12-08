@@ -1,0 +1,1 @@
+{ "meta": { "title": "插件体检（plugscan）", "description": "判断一个插件、npm 包或技能包能不能装：静态规则加可选的影子执行，只给一个结论（clean / review / suspicious / critical）和一句建议。", "detail": "docs/DETAIL.md" } }

@@ -1,0 +1,1 @@
+{ "meta": { "title": "Plugscan", "description": "Check whether a plugin, npm package or skill pack is safe to install: static rules plus an optional shadow run, answered as one verdict (clean, review, suspicious, critical) with one line of advice.", "detail": "docs/DETAIL.md" } }

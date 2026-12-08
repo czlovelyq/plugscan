@@ -163,6 +163,11 @@ python core/plugscan.py ./samples/A1-postinstall-curl --deep
 
 ---
 
+
+## 作为 DeepSeek Harness 插件
+
+`dsh-plugin/` 把 CLI 包成一个模型可调用的工具：装上之后，agent 直接调 `plugscan(dir=...)` 就能拿到一个结论。见 [`dsh-plugin/README.md`](dsh-plugin/README.md)。
+
 ## 协议
 
 MIT。

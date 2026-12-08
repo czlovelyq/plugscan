@@ -1,0 +1,3 @@
+- insert:
+    - id: plugscan
+      name: '@local/plugscan-dsh'

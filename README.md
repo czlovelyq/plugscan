@@ -164,6 +164,11 @@ The 12 cases cover the six rule classes plus three "must not fire" controls (a p
 
 ---
 
+
+## As a DeepSeek Harness plugin
+
+`dsh-plugin/` wraps the CLI as a model-facing tool: after installation the agent can call `plugscan(dir=...)` and gets one verdict. See [`dsh-plugin/README.md`](dsh-plugin/README.md).
+
 ## License
 
 MIT.
