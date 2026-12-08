@@ -206,7 +206,7 @@ The 12 cases cover the six rule classes plus three "must not fire" controls (a p
 It is **not published to npm** (`@local/…`, `private: true`), so install it from a clone:
 
 ```bash
-git clone https://github.com/ddwcnm7891-collab/ai-plugin-malware-scanner.git
+git clone https://github.com/ddwcnm7891-collab/plugscan.git
 # then, in DSH: plugin manager → add plugin → this path
 #   <clone>/dsh-plugin
 # or from the CLI:

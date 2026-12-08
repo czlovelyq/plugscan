@@ -7,10 +7,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ddwcnm7891-collab/ai-plugin-malware-scanner.git",
+    "url": "git+https://github.com/ddwcnm7891-collab/plugscan.git",
     "directory": "dsh-plugin"
   },
-  "homepage": "https://github.com/ddwcnm7891-collab/ai-plugin-malware-scanner#readme",
+  "homepage": "https://github.com/ddwcnm7891-collab/plugscan#readme",
   "engines": {
     "node": ">=20.10"
   },

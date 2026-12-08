@@ -36,4 +36,4 @@
 - **时间触发的恶意**（等几天才动手）前两关都看不出来，要进隔离环境观察一段时间
 - 带 `.node` / `.exe` 二进制的包只能报「带了二进制，静态扫不出它干什么」，这不是判决，是提醒
 
-工具本体在 `D:\dsh-tools\plugscan-repo`（GitHub: `ddwcnm7891-collab/ai-plugin-malware-scanner`）。
+工具本体就是这个仓库的根目录（GitHub: `ddwcnm7891-collab/plugscan`）。
