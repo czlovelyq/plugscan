@@ -178,7 +178,7 @@ python core/make_samples.py            # 12 "malicious-ish" samples into ./sampl
 python core/plugscan.py ./samples/generated/A1-postinstall-curl --deep
 ```
 
-The 12 cases cover the six rule classes plus three "must not fire" controls (a pure function library, a library with a CLI entry, a time-triggered payload). See [`samples/样本清单.md`](samples/样本清单.md) (Chinese) and [`samples/设计思路.md`](samples/设计思路.md) (design notes, Chinese).
+The 12 cases cover the six rule classes plus three "must not fire" controls (a pure function library, a library with a CLI entry, a time-triggered payload). See [`samples/samples.en.md`](samples/samples.en.md) (sample list) and [`samples/design-notes.en.md`](samples/design-notes.en.md) (design notes) — Chinese originals: [`样本清单.md`](samples/样本清单.md), [`设计思路.md`](samples/设计思路.md).
 
 ---
 

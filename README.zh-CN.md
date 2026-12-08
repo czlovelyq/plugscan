@@ -174,7 +174,7 @@ python core/make_samples.py            # 生成 12 个"类恶意"样本到 ./sam
 python core/plugscan.py ./samples/A1-postinstall-curl --deep
 ```
 
-12 个样本覆盖六类规则 + 三个"不许误报"的对照（纯函数库、有 CLI 入口的库、时间触发）。清单见 [`samples/样本清单.md`](samples/样本清单.md)。
+12 个样本覆盖六类规则 + 三个"不许误报"的对照（纯函数库、有 CLI 入口的库、时间触发）。清单见 [`samples/样本清单.md`](samples/样本清单.md)，英文版 [`samples/samples.en.md`](samples/samples.en.md)；设计思路 [`设计思路.md`](samples/设计思路.md) / [`design-notes.en.md`](samples/design-notes.en.md)。
 
 ---
 
