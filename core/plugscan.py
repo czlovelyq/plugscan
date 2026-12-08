@@ -20,6 +20,36 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
+
+
+def _utf8_console():
+    """Windows 控制台默认 936，直接输出 UTF-8 会变乱码。"""
+    if os.name != 'nt':
+        return
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+        ctypes.windll.kernel32.SetConsoleCP(65001)
+    except Exception:
+        pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding='utf-8', errors='replace')
+        except Exception:
+            pass
+
+
+_utf8_console()
+
+# 静态关的内部等级 → 对外判词。别让 high/low 直接漏到用户眼前。
+STATIC_TO_VERDICT = {
+    'critical': 'critical',
+    'high': 'review',
+    'medium': 'review',
+    'low': 'clean',
+    'review': 'review',
+    'clean': 'clean',
+}
 sys.path.insert(0, HERE)
 from i18n import T  # noqa: E402
 
@@ -27,7 +57,7 @@ from i18n import T  # noqa: E402
 def run(script, args):
     try:
         p = subprocess.run([PY, '-X', 'utf8', '-u', os.path.join(HERE, script)] + args,
-                           capture_output=True, text=True, errors='ignore')
+                           capture_output=True, text=True, encoding='utf-8', errors='replace')
         return p.returncode, (p.stdout or '') + (p.stderr or '')
     except Exception as e:
         return 99, '[启动失败] %s' % e
@@ -39,6 +69,8 @@ def main():
     ap.add_argument('--deep', action='store_true')
     ap.add_argument('--timeout', type=float, default=10)
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--exclude', action='append', default=[], metavar='GLOB',
+                    help='跳过匹配的文件/目录（可重复，透传给静态关）')
     ap.add_argument('--lang', choices=['zh', 'en'])
     a = ap.parse_args()
     t = T(a.lang)
@@ -47,7 +79,10 @@ def main():
         print(json.dumps({'ok': False, 'error': '目录不存在: ' + root}, ensure_ascii=False))
         return 2
 
-    c1, out1 = run('plugcheck.py', [root, '--json'])
+    static_args = [root, '--json']
+    for pat in a.exclude:
+        static_args += ['--exclude', pat]
+    c1, out1 = run('plugcheck.py', static_args)
     try:
         r1 = json.loads(out1[out1.index('{'):])
     except Exception:
@@ -61,20 +96,34 @@ def main():
         except Exception:
             r2 = {'ok': False, 'error': out2[:400]}
 
-    verdict = (r1 or {}).get('verdict', 'error')
+    # 判词归一化：静态关的内部等级只有 critical/high/medium/low，别让它们漏到用户眼前。
+    raw1 = (r1 or {}).get('verdict')
+    if not (r1 or {}).get('ok'):
+        static_verdict = 'error'
+    else:
+        static_verdict = STATIC_TO_VERDICT.get(raw1, 'review' if raw1 else 'error')
+    verdict = static_verdict
     if r2 and r2.get('ok'):
         if r2.get('verdict') == 'suspicious' and verdict in ('clean', 'review'):
             verdict = 'suspicious'
 
+    # 跑不起来 ≠ 干净。静态关挂了、或用户要了 --deep 而影子关真的没能跑，都返回 2。
+    shadow_skipped = bool(r2 is not None and not r2.get('ok') and r2.get('skipped'))
+    could_not_run = (c1 == 99 or not (r1 or {}).get('ok')
+                     or (r2 is not None and not r2.get('ok') and not shadow_skipped))
+
     if a.json:
         print(json.dumps({'ok': True, 'path': root, 'verdict': verdict,
+                          'could_not_run': could_not_run,
                           'stage1_static': r1, 'stage2_shadow': r2}, ensure_ascii=False, indent=2))
     else:
         print(t('header_scan', root))
-        print('%s: %s   %s' % (t('s1'), (r1 or {}).get('verdict'), (r1 or {}).get('counts') or ''))
+        print('%s: %s   %s' % (t('s1'), static_verdict, (r1 or {}).get('counts') or ''))
         if r2 is not None:
             if r2.get('ok'):
                 print('%s: %s' % (t('s2'), t('shadow_ok', r2['verdict'], r2['exit_code'], r2['seconds'])))
+            elif r2.get('skipped'):
+                print('%s: %s' % (t('s2'), t('failed', r2.get('error'))))
             else:
                 print('%s: %s' % (t('s2'), t('failed', r2.get('error'))))
         else:
@@ -93,6 +142,8 @@ def main():
                 print(t('net', ' / '.join(r2['net_observed'][:5])))
         print('\n' + t('footer_scan', a.timeout))
 
+    if could_not_run:
+        return 2
     return 0 if verdict in ('clean',) else 1
 
 

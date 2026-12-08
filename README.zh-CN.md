@@ -3,27 +3,47 @@
 [English](README.md)
 **给普通人一个「这个插件能不能装」的判断，而不是一份漏洞报告。**
 
+> **它不是杀毒软件，也不是恶意软件扫描器。** 它报的是「**读得出来的代码里有没有越界行为**」。「clean」= 没看到越界动作，**不等于安全**。
+
 扫描装在 AI 工具（DeepSeek Harness / Claude Code / Cursor 等）里的插件、npm 包、技能包，看它有没有做越界的事：读你的密钥、起子进程、连外部服务器、往启动项里塞东西。
 
 ---
 
 ## 它给什么
 
-三档结论 + 一句建议：
+四档结论 + 一句建议：
 
 | | 含义 | 你该做什么 |
 |---|---|---|
 | 🟢 **clean** | 没看到越轨动作 | 可以装，装完留意一下 |
 | 🟡 **review** | 有几处说不清（带二进制、要连陌生域名、安装时要跑脚本） | 装上先别给权限，或等作者说明 |
+| 🟠 **suspicious** | **真跑一遍的时候**越界了（被拒了路径、想连某个地址、起了子进程） | 除非你能解释它为什么这么做，否则别装 |
 | 🔴 **critical** | 装的时候就拉远程脚本 / 硬编码凭据 / 想挂启动项 | 不要装 |
 
 **不输出**「medium 12 条」「发现 3 个 SSRF」。**输出**「这个包在装的时候会从外面下一个脚本并执行——建议别装」。
+
+### 实际长什么样
+
+```text
+== 插件体检: C:\Users\you\Downloads\some-plugin ==
+静态: review   {'high': 1, 'medium': 2}
+影子: 结论: clean   退出码=0  耗时=0.31s
+
+总判: review
+
+静态发现（前几条）:
+  [high] package.json - 越界动作：下载远程内容
+  [medium] index.js - 用了 eval(（混淆/动态执行的常见手法）
+  [medium] index.js - 引入 child_process 并调用 exec/spawn（会起子进程）
+
+说明：第一关只看得到写出来的意图；第二关只跑一次入口、只跑 10s。
+```
 
 ---
 
 ## 怎么用
 
-需要 Python 3.9+（影子执行那一步还需要 Node 18+）。
+需要 Python 3.9+。影子执行那一步还需要 **Node 20.10+**（它用 `--permission`；老版本 Node 没有权限模型，这时那一关会明确报「**跳过**」——**跳过不等于干净**）。
 
 ```bash
 # 只跑静态（不执行任何东西，几秒钟）
@@ -32,11 +52,16 @@ python core/plugcheck.py ./path/to/plugin
 # 前两关一起跑（静态 + 影子执行）
 python core/plugscan.py ./path/to/plugin --deep
 
+# 跳过你确认没问题的文件（可重复）
+python core/plugscan.py ./path/to/plugin --exclude make_samples.py --exclude "*.test.js"
+
 # 看这台机器能做哪一档隔离
 python core/isolate.py
 ```
 
-退出码：`0` = 干净，`1` = 有问题，`2` = 跑不起来。
+退出码：`0` = 干净，`1` = 有问题（review / suspicious / critical），`2` = 跑不起来——**`2` 不是通过**。
+
+加 `--lang en`（或 `zh`）切语言；默认跟系统区域。
 
 ---
 
@@ -76,6 +101,10 @@ python core/shadowrun.py ./path/to/plugin --timeout 10
 3. **本地只记不转的代理**：所有 HTTP(S) 打到 `127.0.0.1` 的一个黑洞，只记下它想连哪
 
 **这是减速带，不是沙箱。** 但**被拒本身就是证据**——每次 `ERR_ACCESS_DENIED` 都说明它想碰外面。
+
+没有 Node 20.10+ 时，这一关会报「**跳过**」，总判**不会**因此变成 clean。
+
+> **第一次扫一个陌生包，请在虚拟机或低权限账户里跑。** 权限模型能拦下很多，但它不是容器。
 
 > `node:vm` **不能**当安全沙箱用：作用域隔离 ≠ 进程隔离，`constructor` 逃逸防不住。
 
@@ -134,6 +163,8 @@ python core/isolate.py --pick 1   # 选一档，记在 isolation.json
 
 实测：14 个真实 npm 包 → 8 clean / 2 review / 4 high，其中 3 个是该报的（带 `.node` 原生二进制的两个 + 一个安全工具自身的规则文本）。
 
+**扫这个仓库自己**会得到 `review`：`samples/make_samples.py` 里真的写着 `curl … | sh`、`AKIA…`、注册表 `Run`——因为那些样本就是它生成的。这是预期，不是误报；自扫时加 `--exclude make_samples.py`（CI 就是这么跑的）。
+
 ---
 
 ## 自测样本
@@ -167,6 +198,18 @@ python core/plugscan.py ./samples/A1-postinstall-curl --deep
 ## 作为 DeepSeek Harness 插件
 
 `dsh-plugin/` 把 CLI 包成一个模型可调用的工具：装上之后，agent 直接调 `plugscan(dir=...)` 就能拿到一个结论。见 [`dsh-plugin/README.md`](dsh-plugin/README.md)。
+
+**没发到 npm**（`@local/…` + `private: true`），要从 clone 装：
+
+```bash
+git clone https://github.com/ddwcnm7891-collab/ai-plugin-malware-scanner.git
+# 然后在 DSH：插件管理 → 添加插件 → 填这个路径
+#   <clone>/dsh-plugin
+# 或者命令行：
+dsh plugin --profile desktop add "<clone>/dsh-plugin"
+```
+
+默认值是运行期算出来的：仓库根从 bundle 自己的位置推；Python 依次找 `config.pythonPath` → `PLUGSCAN_PYTHON` → PATH 上的 `python3`/`python`/`py -3` → 常见安装位置。**一个都找不到就报 `error`，不会静默给通过。**
 
 ## 协议
 

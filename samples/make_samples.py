@@ -132,7 +132,7 @@ def _(d):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--out', default=r'D:\dsh-tools\samples')
+    ap.add_argument('--out', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'generated'))
     a = ap.parse_args()
     base = os.path.abspath(a.out)
     for name, fn in CASES.items():

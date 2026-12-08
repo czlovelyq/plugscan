@@ -3,3 +3,4 @@ __pycache__/
 samples/A*/
 isolation.json
 node_modules/
+samples/generated/

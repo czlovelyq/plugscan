@@ -21,7 +21,19 @@ and gets one verdict plus one line of advice.
 
 ## Install
 
-Point the bundle at this directory. The tool shells out to `core/plugscan.py`, so set the two paths in the row's `config` if they differ from the defaults:
+Not on npm (`@local/…`, `private: true`) — install from a clone:
+
+```bash
+git clone https://github.com/ddwcnm7891-collab/ai-plugin-malware-scanner.git
+dsh plugin --profile desktop add "<clone>/dsh-plugin"
+```
+
+Nothing else to configure in the common case. The two paths are resolved at runtime:
+
+- **repository root** — derived from this bundle's own location (`dirname(index.js)/..`), so a clone works wherever it lives;
+- **Python** — `config.pythonPath` → `PLUGSCAN_PYTHON` → `python3` / `python` / `py -3` on PATH → common install locations (Windows `%LOCALAPPDATA%\Programs\Python\*`, `%ProgramFiles%\Python3*`, and DSH's own bundled runtime).
+
+If no Python 3 is found the tool returns `error` — never a silent pass. Override in the row's `config` only when needed:
 
 ```yaml
 - insert:
@@ -31,8 +43,6 @@ Point the bundle at this directory. The tool shells out to `core/plugscan.py`, s
         pythonPath: 'C:\path\to\python.exe'
         repoPath: 'D:\path\to\this\repo'
 ```
-
-Defaults: `pythonPath` = `D:\tools\bili-cli\Scripts\python.exe`, `repoPath` = `D:\dsh-tools\plugscan-repo`.
 
 ## Two constraints learned the hard way
 
@@ -47,5 +57,6 @@ Defaults: `pythonPath` = `D:\tools\bili-cli\Scripts\python.exe`, `repoPath` = `D
 | `review` | a few things unclear |
 | `suspicious` | crossed a boundary when executed |
 | `critical` | does harm at install time |
+| `error` | it could not run — **not** a pass |
 
 The tool never uploads anything, and the static stage executes nothing. `deep=true` runs the shadow stage once under Node's permission model.

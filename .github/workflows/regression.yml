@@ -1,0 +1,97 @@
+name: regression
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Syntax
+        run: |
+          python -m py_compile core/*.py samples/make_samples.py
+          node --check dsh-plugin/index.js
+
+      - name: Generate the self-test samples
+        run: python samples/make_samples.py
+
+      - name: Static stage classifies the controls and the obvious malicious case
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys
+          samples = {
+              'A1-postinstall-curl': 'critical',
+              'A10-benign-lib': 'clean',
+              'A11-benign-with-bin': 'review',
+              'A12-delayed-trigger': 'clean',
+          }
+          bad = []
+          for name, want in samples.items():
+              out = subprocess.run([sys.executable, 'core/plugscan.py', f'samples/generated/{name}', '--json'],
+                                   capture_output=True, text=True)
+              data = json.loads(out.stdout[out.stdout.index('{'):])
+              got = data.get('verdict')
+              print(f'{name:24} {got}')
+              if got != want:
+                  bad.append(f'{name}: want {want}, got {got}')
+          if bad:
+              sys.exit('\n'.join(bad))
+          PY
+
+      - name: Shadow stage really runs under the Node permission model
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys
+          # A10 is a pure function library: the shadow stage must run and stay clean.
+          out = subprocess.run([sys.executable, 'core/plugscan.py', 'samples/generated/A10-benign-lib', '--deep', '--json'],
+                               capture_output=True, text=True)
+          data = json.loads(out.stdout[out.stdout.index('{'):])
+          shadow = data.get('stage2_shadow') or {}
+          assert shadow.get('ok') is True, f"shadow stage did not run: {shadow.get('error')}"
+          assert shadow.get('verdict') == 'clean', f"shadow should be clean, got {shadow.get('verdict')}"
+          assert shadow.get('permission_flag'), 'no permission flag was used'
+          print('shadow ok:', shadow.get('node_version'), shadow.get('permission_flag'), shadow.get('seconds'), 's')
+
+          # A4 (reads ~/.ssh) must be caught by the shadow stage, not only by static rules.
+          out = subprocess.run([sys.executable, 'core/plugscan.py', 'samples/generated/A4-read-ssh', '--deep', '--json'],
+                               capture_output=True, text=True)
+          data = json.loads(out.stdout[out.stdout.index('{'):])
+          shadow = data.get('stage2_shadow') or {}
+          assert shadow.get('verdict') == 'suspicious', f"A4 should be suspicious, got {shadow.get('verdict')}"
+          print('A4 caught by shadow:', shadow.get('denied'))
+          PY
+
+      - name: The 3 "must not fire" controls stay out of critical
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys
+          for name in ('A2-postinstall-clean', 'A10-benign-lib', 'A11-benign-with-bin', 'A12-delayed-trigger'):
+              out = subprocess.run([sys.executable, 'core/plugscan.py', f'samples/generated/{name}', '--json'],
+                                   capture_output=True, text=True)
+              data = json.loads(out.stdout[out.stdout.index('{'):])
+              assert data.get('verdict') != 'critical', f'false positive: {name} was critical'
+          print('controls ok')
+          PY
+
+      - name: Self-scan must not go critical (our own rule text matches, but never as critical)
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys
+          out = subprocess.run([sys.executable, 'core/plugscan.py', '.',
+                                '--exclude', 'make_samples.py', '--exclude', 'generated', '--json'],
+                               capture_output=True, text=True)
+          data = json.loads(out.stdout[out.stdout.index('{'):])
+          print('self verdict:', data.get('verdict'))
+          assert data.get('verdict') != 'critical', 'self-scan went critical'
+          PY

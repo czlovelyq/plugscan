@@ -4,12 +4,70 @@
  * returns the three-level verdict.
  */
 import { spawnSync } from 'node:child_process'
+import { existsSync, readdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export const name = 'plugscan'
 export const inject = ['tools']
 
-const DEFAULT_REPO = 'D:\\dsh-tools\\plugscan-repo'
-const DEFAULT_PYTHON = 'D:\\tools\\bili-cli\\Scripts\\python.exe'
+// 仓库根 = 本文件上一级（dsh-plugin/ 的父目录）。别写死本机路径：
+// 别人的 clone 在哪都该能用，也可以用 config.repoPath 覆盖。
+const HERE = dirname(fileURLToPath(import.meta.url))
+const DEFAULT_REPO = dirname(HERE)
+const SCRIPT = join(DEFAULT_REPO, 'core', 'plugscan.py')
+
+function existingDirs(base) {
+  try {
+    return readdirSync(base, { withFileTypes: true })
+      .filter(e => e.isDirectory())
+      .map(e => join(base, e.name))
+  } catch {
+    return []
+  }
+}
+
+// 不走 PATH 的常见安装位置（Windows 上 python 经常只进 PATH 的 "py" 启动器，或干脆没进）。
+function pythonFromKnownDirs() {
+  const out = []
+  const local = process.env.LOCALAPPDATA
+  if (local) {
+    for (const d of existingDirs(join(local, 'Programs', 'Python'))) out.push(join(d, 'python.exe'))
+  }
+  const pf = process.env.ProgramFiles
+  if (pf) {
+    for (const d of existingDirs(pf)) {
+      if (/^python/i.test(d.split(/[\\/]/).pop() || '')) out.push(join(d, 'python.exe'))
+    }
+  }
+  // DSH 自带的运行时（~/.dsh/dsh-runtimes/<runtime>/dependencies/python/python.exe）
+  for (const d of existingDirs(join(homedir(), '.dsh', 'dsh-runtimes'))) {
+    out.push(join(d, 'dependencies', 'python', 'python.exe'))
+  }
+  out.push(join(homedir(), '.local', 'bin', 'python.exe'))
+  return out.filter(p => existsSync(p))
+}
+
+// 不假设用户装了哪个 python：config → 环境变量 → PATH 上的 python3/python/py -3 → 常见安装位置。
+function findPython(explicit) {
+  const candidates = []
+  if (explicit) candidates.push([explicit, []])
+  if (process.env.PLUGSCAN_PYTHON) candidates.push([process.env.PLUGSCAN_PYTHON, []])
+  candidates.push(['python3', []], ['python', []], ['py', ['-3']])
+  for (const exe of pythonFromKnownDirs()) candidates.push([exe, []])
+  for (const [exe, prefix] of candidates) {
+    const probe = spawnSync(exe, [...prefix, '-c', 'import sys; print(sys.version_info[0])'], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 15000,
+    })
+    if (probe.status === 0 && String(probe.stdout || '').trim().startsWith('3')) {
+      return { exe, prefix }
+    }
+  }
+  return null
+}
 
 const VERDICT_ADVICE = {
   clean: 'Nothing out of bounds was seen. Clean is not "safe": static scanning cannot see runtime behaviour.',
@@ -20,12 +78,21 @@ const VERDICT_ADVICE = {
 }
 
 function runScan({ dir, deep, timeout, pythonPath, repoPath }) {
-  const py = pythonPath || DEFAULT_PYTHON
   const repo = repoPath || DEFAULT_REPO
-  const script = `${repo}\\core\\plugscan.py`
-  const args = ['-X', 'utf8', '-u', script, dir, '--json']
+  const script = join(repo, 'core', 'plugscan.py')
+  if (!existsSync(script)) {
+    return { ok: false, error: `plugscan.py not found under ${repo}. Set config.repoPath to the cloned repository.` }
+  }
+  const py = findPython(pythonPath)
+  if (!py) {
+    return {
+      ok: false,
+      error: 'no Python 3 found. Install Python 3.9+, or set config.pythonPath / the PLUGSCAN_PYTHON environment variable.',
+    }
+  }
+  const args = [...py.prefix, '-X', 'utf8', '-u', script, dir, '--json']
   if (deep) args.push('--deep', '--timeout', String(timeout ?? 10))
-  const proc = spawnSync(py, args, { encoding: 'utf8', timeout: (timeout ?? 10) * 1000 + 120000, windowsHide: true })
+  const proc = spawnSync(py.exe, args, { encoding: 'utf8', timeout: (timeout ?? 10) * 1000 + 120000, windowsHide: true })
   const out = `${proc.stdout ?? ''}${proc.stderr ?? ''}`
   const start = out.indexOf('{')
   if (start < 0) {
@@ -133,7 +200,10 @@ export function apply(ctx, config = {}) {
       }
       const stage1 = result.stage1_static || {}
       const stage2 = result.stage2_shadow || null
-      const verdict = result.verdict || 'error'
+      const aliases = { high: 'review', medium: 'review', low: 'clean' }
+      let verdict = aliases[result.verdict] || result.verdict || 'error'
+      // 跑不起来不等于干净：静态关挂了、或 deep 时影子关真的没能跑，都按 error 报。
+      if (result.could_not_run && verdict === 'clean') verdict = 'error'
       const findings = (stage1.findings || []).map(f => ({
         severity: String(f.severity || ''),
         file: String(f.file || ''),

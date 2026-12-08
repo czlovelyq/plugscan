@@ -4,6 +4,23 @@
   "private": true,
   "type": "module",
   "description": "Run plugscan (static + shadow analysis for AI plugins) from inside DeepSeek Harness",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ddwcnm7891-collab/ai-plugin-malware-scanner.git",
+    "directory": "dsh-plugin"
+  },
+  "homepage": "https://github.com/ddwcnm7891-collab/ai-plugin-malware-scanner#readme",
+  "engines": {
+    "node": ">=20.10"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "security",
+    "plugin-scanner"
+  ],
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",

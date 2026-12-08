@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python
+#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """plugcheck —— 插件/包的静态体检（不开沙箱，只看"写得出来的意图"）。
 
@@ -17,6 +17,7 @@
 退出码：0 = 没发现 critical/high；1 = 有。
 """
 import argparse
+import fnmatch
 import io
 import json
 import os
@@ -74,8 +75,32 @@ def read_text(path, max_bytes):
         return None
 
 
-def findings_path(root, max_bytes):
+def _excluded(rel, patterns):
+    """rel 与任一 glob 模式匹配就跳过（fnmatch，大小写不敏感）。
+
+    模式可以写文件名（make_samples.py）、目录名（generated）、路径片段或相对路径。
+    """
+    if not patterns:
+        return False
+    low = rel.replace('\\', '/').lower().strip('/')
+    base = os.path.basename(low)
+    parts = [p for p in low.split('/') if p]
+    for pat in patterns:
+        p = pat.replace('\\', '/').lower().strip('/')
+        if not p:
+            continue
+        if fnmatch.fnmatch(low, p) or fnmatch.fnmatch(base, p):
+            return True
+        if any(fnmatch.fnmatch(seg, p) for seg in parts):
+            return True
+        if low == p or low.startswith(p + '/'):
+            return True
+    return False
+
+
+def findings_path(root, max_bytes, excludes=None):
     out = []
+    excludes = list(excludes or [])
     pkg = os.path.join(root, 'package.json')
     if os.path.isfile(pkg):
         try:
@@ -97,10 +122,14 @@ def findings_path(root, max_bytes):
                         'why': '这个包提供命令行入口（bin）：%s' % list(data['bin'])[:4],
                         'fix': '确认入口文件的行为；不需要 CLI 的包不该带 bin'})
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in ('.git', 'node_modules', '__pycache__')]
+        dirnames[:] = [d for d in dirnames
+                       if d not in ('.git', 'node_modules', '__pycache__')
+                       and not _excluded(os.path.relpath(os.path.join(dirpath, d), root), excludes)]
         for name in filenames:
             path = os.path.join(dirpath, name)
             rel = os.path.relpath(path, root)
+            if _excluded(rel, excludes):
+                continue
             ext = os.path.splitext(name)[1].lower()
             if ext in BIN_EXT:
                 out.append({'severity': 'high', 'file': rel,
@@ -178,6 +207,9 @@ def main():
     ap.add_argument('path')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--max-file-mb', type=float, default=2.0)
+    ap.add_argument('--exclude', action='append', default=[],
+                    metavar='GLOB',
+                    help='跳过匹配的文件/目录（可重复；例如 --exclude make_samples.py --exclude "*.test.js"）')
     ap.add_argument('--quiet', action='store_true')
     ap.add_argument('--lang', choices=['zh', 'en'])
     args = ap.parse_args()
@@ -186,7 +218,7 @@ def main():
     if not os.path.exists(root):
         print(json.dumps({'ok': False, 'error': '路径不存在: ' + root}, ensure_ascii=False))
         return 2
-    items = findings_path(root, int(args.max_file_mb * 1024 * 1024))
+    items = findings_path(root, int(args.max_file_mb * 1024 * 1024), args.exclude)
     seen, uniq = set(), []
     for it in items:
         key = (it['severity'], it['file'], it['why'])

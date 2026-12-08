@@ -4,27 +4,50 @@
 
 **Give an ordinary user a verdict on whether a plugin can be installed — not a vulnerability report.**
 
+> **Not an antivirus, and not a malware scanner.** It reports **out-of-bounds behaviour** in the code it can read. "clean" means "nothing out of bounds was seen", never "safe".
+
 It scans plugins, npm packages and skill packs that get installed into AI tools (DeepSeek Harness, Claude Code, Cursor, …) and looks for behaviour that steps out of bounds: reading your keys, spawning processes, calling out to remote servers, planting startup entries.
 
 ---
 
 ## What you get
 
-Three verdicts plus one line of advice:
+Four verdicts plus one line of advice:
 
 | | Meaning | What to do |
 |---|---|---|
 | 🟢 **clean** | No out-of-bounds action seen | Fine to install; keep an eye out afterwards |
 | 🟡 **review** | A few things are unclear (ships a binary, talks to an unknown host, runs a script at install) | Install without granting privileges, or ask the author |
+| 🟠 **suspicious** | Crossed a boundary **when actually run** (denied a path, tried to reach a host, spawned a process) | Do not install unless you can explain why it did that |
 | 🔴 **critical** | Downloads and runs a remote script at install / hardcoded credentials / plants a startup entry | Do not install |
 
 **It does not print** "12 medium findings". **It prints** "this package downloads a script at install time and runs it — do not install".
+
+### What that looks like
+
+```text
+== plugscan: C:\Users\you\Downloads\some-plugin ==
+static: review   {'high': 1, 'medium': 2}
+shadow: verdict clean, exit 0, 0.31s
+
+verdict: review
+
+static findings (top):
+  [high] package.json - boundary action: downloads remote content
+  [medium] index.js - uses eval( (a common obfuscation trick)
+  [medium] index.js - requires child_process and calls exec/spawn (starts a subprocess)
+
+Note: stage 1 only sees declared intent; stage 2 runs the entry once for 10s.
+To catch time-triggered behaviour you need an isolated environment and a longer watch.
+```
+
+Exit codes follow the verdict: `0` clean, `1` anything else, `2` could not run.
 
 ---
 
 ## Usage
 
-Requires Python 3.9+ (the shadow stage also needs Node 18+).
+Requires Python 3.9+. The shadow stage also needs **Node 20.10+** (it uses `--permission`; older Node has no permission model — the stage then reports **"skipped"**, which is *not* the same as clean).
 
 ```bash
 # static only — nothing is executed, takes seconds
@@ -33,11 +56,14 @@ python core/plugcheck.py ./path/to/plugin
 # stages 1 + 2 (static + shadow execution)
 python core/plugscan.py ./path/to/plugin --deep
 
+# skip files you know are fine (repeatable)
+python core/plugscan.py ./path/to/plugin --exclude make_samples.py --exclude "*.test.js"
+
 # which isolation tier this machine supports
 python core/isolate.py
 ```
 
-Exit codes: `0` clean, `1` problems found, `2` could not run.
+Exit codes: `0` clean, `1` problems found (review / suspicious / critical), `2` could not run — **`2` is not a pass**.
 
 Add `--lang en` (or `zh`) to any command; the default follows the system locale.
 
@@ -64,6 +90,8 @@ Add `--lang en` (or `zh`) to any command; the default follows the system locale.
 5. **Hardcoded credentials** — `AKIA` / `sk-` / `ghp_` / `BEGIN PRIVATE KEY` / `AIza`
 6. **Boundary actions** — writing registry `Run`, `schtasks`, the Startup folder, reading `.ssh`/`.aws`/browser data, downloading remote content
 
+Internally each rule has a severity (`critical` / `high` / `medium` / `low`). Those are **not** what the user sees: they are folded into the four verdicts — `critical`→critical, `high`/`medium`→review, `low`→clean.
+
 ---
 
 ## Shadow execution: three speed bumps, not a sandbox
@@ -79,6 +107,10 @@ Three layers at once:
 3. **Local black-hole proxy**: every HTTP(S) request lands on a `127.0.0.1` sink that records the host and replies `502`
 
 **These are speed bumps, not a sandbox.** But **a denial is itself evidence**: every `ERR_ACCESS_DENIED` means it wanted to reach outside.
+
+If the machine has no Node 20.10+, the stage says **"skipped"** and the total verdict does **not** become clean on that basis.
+
+> **When you scan a package you have never seen before, run it in a VM or a low-privilege account.** The permission model blocks a lot, but it is not a container.
 
 > `node:vm` **cannot** be used as a security sandbox: scope isolation ≠ process isolation, and `constructor` escapes are a thing.
 
@@ -135,6 +167,8 @@ The reasoning is practical: **one false positive and the user stops reading the 
 
 Measured: 14 real npm packages → 8 clean / 2 review / 4 high, and 3 of those 4 highs are correct (two ship `.node` binaries, one is a security tool whose own rule text matches).
 
+**Scanning this repository itself** reports `review`: `samples/make_samples.py` literally contains `curl … | sh`, `AKIA…` and a registry `Run` write, because it *generates* those samples. That is expected, not a false positive — use `--exclude make_samples.py` when self-scanning, and the CI does the same.
+
 ---
 
 ## Self-test samples
@@ -168,6 +202,18 @@ The 12 cases cover the six rule classes plus three "must not fire" controls (a p
 ## As a DeepSeek Harness plugin
 
 `dsh-plugin/` wraps the CLI as a model-facing tool: after installation the agent can call `plugscan(dir=...)` and gets one verdict. See [`dsh-plugin/README.md`](dsh-plugin/README.md).
+
+It is **not published to npm** (`@local/…`, `private: true`), so install it from a clone:
+
+```bash
+git clone https://github.com/ddwcnm7891-collab/ai-plugin-malware-scanner.git
+# then, in DSH: plugin manager → add plugin → this path
+#   <clone>/dsh-plugin
+# or from the CLI:
+dsh plugin --profile desktop add "<clone>/dsh-plugin"
+```
+
+Defaults are resolved at runtime: the repository root comes from the bundle's own location, and Python is found via `config.pythonPath` → `PLUGSCAN_PYTHON` → `python3`/`python`/`py -3` on PATH → common install locations. If none is found the tool reports `error` (never a silent pass).
 
 ## License
 
