@@ -202,7 +202,7 @@ python core/plugscan.py ./samples/A1-postinstall-curl --deep
 **没发到 npm**（`@local/…` + `private: true`），要从 clone 装：
 
 ```bash
-git clone https://github.com/ddwcnm7891-collab/plugscan.git
+git clone https://github.com/czlovelyq/plugscan.git
 # 然后在 DSH：插件管理 → 添加插件 → 填这个路径
 #   <clone>/dsh-plugin
 # 或者命令行：

@@ -7,10 +7,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ddwcnm7891-collab/plugscan.git",
+    "url": "git+https://github.com/czlovelyq/plugscan.git",
     "directory": "dsh-plugin"
   },
-  "homepage": "https://github.com/ddwcnm7891-collab/plugscan#readme",
+  "homepage": "https://github.com/czlovelyq/plugscan#readme",
   "engines": {
     "node": ">=20.10"
   },

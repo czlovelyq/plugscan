@@ -24,7 +24,7 @@ and gets one verdict plus one line of advice.
 Not on npm (`@local/…`, `private: true`) — install from a clone:
 
 ```bash
-git clone https://github.com/ddwcnm7891-collab/ai-plugin-malware-scanner.git
+git clone https://github.com/czlovelyq/plugscan.git
 dsh plugin --profile desktop add "<clone>/dsh-plugin"
 ```
 
