@@ -43,6 +43,38 @@ try {
       return of.apply(this, arguments);
     };
   }
+  // 文件访问也记一笔：沙箱里"读了个空家目录"不会报错，只靠被拒信号看不到它想摸什么。
+  // 只在真去读/开的时候记，且去重 + 封顶，别把日志写爆。
+  try {
+    const seen = new Set();
+    function logPath(kind, p) {
+      try {
+        if (!p || typeof p !== 'string') return;
+        if (seen.has(p) || seen.size >= 400) return;
+        seen.add(p);
+      } catch (e) { return; }
+      log(kind, p);
+    }
+    function wrap(obj, name, kind) {
+      if (!obj) return;
+      const orig = obj[name];
+      if (typeof orig !== 'function') return;
+      obj[name] = function (p) {
+        try { logPath(kind, typeof p === 'string' ? p : (p && p.path) || ''); } catch (e) {}
+        return orig.apply(this, arguments);
+      };
+    }
+    wrap(fs, 'readFileSync', 'fs.readFileSync');
+    wrap(fs, 'openSync', 'fs.openSync');
+    wrap(fs, 'readFile', 'fs.readFile');
+    wrap(fs, 'open', 'fs.open');
+    if (fs.promises) {
+      wrap(fs.promises, 'readFile', 'fs.promises.readFile');
+      wrap(fs.promises, 'open', 'fs.promises.open');
+    }
+  } catch (e) {
+    log('guard.fs.error', e && e.message);
+  }
 } catch (e) {
   log('guard.error', e && e.message);
 }

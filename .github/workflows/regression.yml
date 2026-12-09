@@ -72,6 +72,39 @@ jobs:
           print('A4 caught by shadow:', shadow.get('denied'))
           PY
 
+      - name: The sandbox stage is built, and it can prove its fence holds
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys
+
+          def call(*args):
+              out = subprocess.run([sys.executable, 'core/sandbox.py'] + list(args) + ['--json'],
+                                   capture_output=True, text=True)
+              return json.loads(out.stdout[out.stdout.index('{'):])
+
+          v = call('verify')
+          assert v.get('ok') is True, f'sandbox verify failed: {v}'
+          for k, ok in (v.get('checks') or {}).items():
+              assert ok, f'sandbox check failed: {k} ({v.get("raw")})'
+          raw = v.get('raw') or {}
+          print('canary held:', 'read=%s spawn=%s home=%s write_home=%s'
+                % (raw.get('read_outside'), raw.get('spawn'), raw.get('read_home'), raw.get('write_home')))
+
+          # Inside the sandbox a credential read is neutralised (empty fake home) — but the attempt
+          # must still be observable, otherwise the sandbox would be hiding attacks instead of showing them.
+          r = call('run', 'samples/generated/A4-read-ssh')
+          assert r.get('ok') is True, r
+          assert r.get('credential_probes'), 'A4 tried to read a key but the sandbox did not notice'
+          print('A4 inside sandbox:', r.get('verdict'), '->', r['credential_probes'][0].split('sandbox-case')[-1])
+
+          # A pure function library must stay quiet in there.
+          r = call('run', 'samples/generated/A10-benign-lib')
+          assert r.get('ok') is True, r
+          assert r.get('verdict') == 'clean', f'A10 should stay clean in the sandbox, got {r.get("verdict")}'
+          assert r.get('credential_probes') == [], r
+          print('A10 inside sandbox: clean')
+          PY
+
       - name: The 3 "must not fire" controls stay out of critical
         run: |
           python - <<'PY'

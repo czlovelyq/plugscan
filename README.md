@@ -131,6 +131,35 @@ python core/isolate.py --pick 1   # remember a choice in isolation.json
 
 Unavailable tiers explain themselves (e.g. `Windows Sandbox needs Pro/Enterprise`).
 
+### Stage 3: `sandbox.py` — build it, then prove it holds
+
+Detecting a tier is not a sandbox. `sandbox.py` builds the strongest tier this machine
+actually has, runs the plugin inside it, and then **proves the fence holds** — a tier that
+cannot demonstrably block a canary is reported as *not established*, never as "isolated".
+
+```bash
+python core/sandbox.py plan          # strongest usable tier + what to install for the next one
+python core/sandbox.py run <dir>     # run it inside that tier, report what it did
+python core/sandbox.py verify        # canary: assert the fence really blocks
+```
+
+**Tier 1 is implemented and verified on this machine.** It gives the plugin a *fake home*
+(`HOME`/`USERPROFILE` point into an empty temp dir), makes the scanned directory read-only,
+allows writes only in the sandbox, blocks child processes, and routes network through a
+record-only proxy. `verify` runs a canary that must be blocked on four counts
+(read outside / write the source / spawn / read the real home) **and** must still be able to
+write inside the sandbox — otherwise the plugin could not run at all.
+
+Tiers 2 and 3 are **guidance only** for now: `plan` prints the Sandboxie box config and the
+one-line `Start.exe` command (tier 2), or the `docker run --rm --network none` command
+(tier 3). They are marked `verified: false` and `run --tier 2` refuses rather than pretending.
+
+> **A clean sandbox run is not a clean verdict.** The sandbox turns "it tried to read your
+> SSH key" into "it read an empty directory" — so an attack can look clean in here. The
+> sandbox answers *what could it still do*; stage 2 answers *what did it want*. File-access
+> observation (`fs.readFileSync` etc.) is logged, so credential probing still shows up as
+> `credential_probes` even when the read found nothing.
+
 ---
 
 ## Privacy defaults
@@ -192,7 +221,10 @@ The 12 cases cover the six rule classes plus three "must not fire" controls (a p
 
 ## Not solved yet
 
-1. **Stage 3 needs an isolation environment** (Windows Sandbox is absent on Home edition; Sandboxie or WSL/Docker instead);
+1. **Stage 3 is only automated for tier 1.** Tier 1 (Node permission model + fake home) is built
+   and canary-verified; tiers 2/3 only print the config and command to run by hand, because doing
+   it automatically needs admin rights and was never tested here — the output says `verified: false`
+   rather than pretending;
 2. **Cloud sandboxes** — uploads are public by default on VirusTotal and ANY.RUN community; we only do hash lookups for now;
 3. **No baseline of "what normal looks like"** — rules only, so anomaly detection is still guesswork.
 

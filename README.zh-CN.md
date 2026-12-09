@@ -125,6 +125,30 @@ python core/isolate.py --pick 1   # 选一档，记在 isolation.json
 
 **不可用的档会说明为什么不可用**（例：`Windows Sandbox 需要专业版/企业版`）。
 
+### 第三关：`sandbox.py`——先把它建起来，再证明它关得住
+
+探测到某一档不等于有沙箱。`sandbox.py` 负责三件事：把这台机器**实际能用的最强一档建起来**、
+在里面把插件跑一次、然后**证明围栏真的拦得住**——拦不住的档一律报「未建立」，绝不标成「已隔离」。
+
+```bash
+python core/sandbox.py plan          # 当前最强可用档 + 要装什么才能上下一档
+python core/sandbox.py run <目录>     # 在这一档里跑一次，报告它做了什么
+python core/sandbox.py verify        # 用 canary 断言围栏真的拦得住
+```
+
+**第 1 档已实现、并在本机验证通过。** 它给插件一个**假家目录**（`HOME` / `USERPROFILE` 指到空的临时目录）、
+把被扫目录设成只读、只允许写沙箱内、禁掉子进程、网络全部走只记不转的本地代理。
+`verify` 跑的 canary 必须在四件事上被拦住（读外面 / 写源码目录 / 起子进程 / 读真实家目录），
+**同时**必须在沙箱里写得进去——不然插件根本跑不起来，那也不是能用的沙箱。
+
+第 2、3 档目前**只生成指引**：`plan` 会打印 Sandboxie 的盒子配置与一行 `Start.exe` 命令（第 2 档），
+或 `docker run --rm --network none` 命令（第 3 档）。它们标着 `verified: false`，
+`sandbox.py run --tier 2` 会直接拒绝，而不是假装做了。
+
+> **沙箱里「干净」不是一个安全结论。** 沙箱会把「它想读你的 SSH 密钥」变成「它读了个空目录」，
+> 所以一次攻击在沙箱里可能看起来干净。沙箱回答的是**它还动得了什么**，第二关回答的是**它想干什么**。
+> 文件访问（`fs.readFileSync` 等）会被记录，所以就算读了个空，试探凭据仍会出现在 `credential_probes` 里。
+
 ---
 
 ## 隐私默认
@@ -188,7 +212,9 @@ python core/plugscan.py ./samples/A1-postinstall-curl --deep
 
 ## 还没有的三件事
 
-1. **第三关要装隔离环境**（Windows Sandbox 家庭版没有，得 Sandboxie 或 WSL/Docker）；
+1. **第三关只有第 1 档是自动化的**：第 1 档（Node 权限模型 + 假家目录）已建好并被 canary 验证；
+   第 2/3 档只打印配置和命令，要你自己跑——因为自动化需要管理员权限，而且本机没装、没实测过，
+   所以输出里标 `verified: false`，不假装；
 2. **云端沙箱这条路**——上传即公开的问题没解（VirusTotal、ANY.RUN 社区版都公开），先只做哈希查重；
 3. **没有「正常时该长什么样」的基线**——现在只能靠规则，有基线后「异常」才捉得准。
 
